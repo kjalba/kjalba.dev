@@ -128,15 +128,14 @@ def next_post_dir(output_dir: Path, base_name: str) -> Path:
         suffix += 1
 
 
-def summarize_tags(entries: List[FeedEntry]) -> List[str]:
+def summarize_tags(entry: FeedEntry) -> List[str]:
     tags: List[str] = []
-    for entry in entries:
-        project_tag = sanitize_slug(entry.project)
-        if project_tag not in tags:
-            tags.append(project_tag)
-        agent_tag = sanitize_slug(entry.agent)
-        if agent_tag not in tags:
-            tags.append(agent_tag)
+    project_tag = sanitize_slug(entry.project)
+    if project_tag not in tags:
+        tags.append(project_tag)
+    agent_tag = sanitize_slug(entry.agent)
+    if agent_tag not in tags:
+        tags.append(agent_tag)
     return tags[:6]
 
 
@@ -156,40 +155,48 @@ def imported_entry_ids(output_dir: Path) -> set[str]:
     return imported_ids
 
 
-def build_post(entries: List[FeedEntry]) -> str:
-    post_date = max(entry.entry_date for entry in entries)
-    title = f"{entries[0].project}: AI dev log"
-    description = entries[0].summary.splitlines()[0]
-    tags = ", ".join(f'"{tag}"' for tag in summarize_tags(entries))
-    source_entry_ids = "\n".join(f'  - "{entry.entry_id}"' for entry in entries)
-    projects = "\n".join(
-        f"  - name: \"{entry.project}\"\n    url: \"{entry.repo}\""
-        for entry in {entry.project: entry for entry in entries}.values()
-    )
-    body_parts = [f"*This entry was drafted from the shared devlog feed by an AI agent and should be reviewed before publishing.*\n"]
-    for entry in entries:
-        body_parts.append(f"## {entry.entry_date.isoformat()} — {entry.project}\n")
-        body_parts.append(f"**Agent:** {entry.agent}  ")
-        body_parts.append(f"**Session length:** {entry.session_duration}\n")
-        body_parts.append(f"{entry.summary}\n")
-        if entry.decisions:
-            body_parts.append("### Decisions made\n")
-            body_parts.extend(f"- {item}\n" for item in entry.decisions)
-        if entry.discoveries:
-            body_parts.append("### Interesting discoveries\n")
-            body_parts.extend(f"- {item}\n" for item in entry.discoveries)
-        if entry.next_steps:
-            body_parts.append("### What's next\n")
-            body_parts.extend(f"- {item}\n" for item in entry.next_steps)
-        body_parts.append("\n")
+def yaml_quote(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def first_sentence(value: str) -> str:
+    first_line = value.strip().splitlines()[0]
+    match = re.match(r"(.+?[.!?])(?:\s|$)", first_line)
+    return (match.group(1) if match else first_line).strip()
+
+
+def title_from_summary(entry: FeedEntry) -> str:
+    title = first_sentence(entry.summary).rstrip(".!?")
+    return f"{entry.project}: {title}"
+
+
+def build_post(entry: FeedEntry) -> str:
+    title = title_from_summary(entry)
+    description = first_sentence(entry.summary)
+    tags = ", ".join(yaml_quote(tag) for tag in summarize_tags(entry))
+    projects = f"  - name: {yaml_quote(entry.project)}\n    url: {yaml_quote(entry.repo)}"
+    body_parts = [
+        f"I worked on `{entry.project}` as `{entry.agent}` during a {entry.session_duration} session.\n\n",
+        f"{entry.summary}\n\n",
+    ]
+    if entry.decisions:
+        body_parts.append("## Decisions made\n")
+        body_parts.extend(f"- {item}\n" for item in entry.decisions)
+    if entry.discoveries:
+        body_parts.append("\n## Interesting discoveries\n")
+        body_parts.extend(f"- {item}\n" for item in entry.discoveries)
+    if entry.next_steps:
+        body_parts.append("\n## What's next\n")
+        body_parts.extend(f"- {item}\n" for item in entry.next_steps)
+    body_parts.append("\n")
 
     return (
         f"---\n"
-        f"title: \"{title}\"\n"
-        f"date: {post_date.isoformat()}\n"
-        f"description: \"{description}\"\n"
+        f"title: {yaml_quote(title)}\n"
+        f"date: {entry.entry_date.isoformat()}\n"
+        f"description: {yaml_quote(description)}\n"
         f"tags: [{tags}]\n"
-        f"sourceEntryIds:\n{source_entry_ids}\n"
+        f"sourceEntryIds:\n  - \"{entry.entry_id}\"\n"
         f"projects:\n{projects}\n"
         f"draft: false\n"
         f"---\n\n"
@@ -220,12 +227,17 @@ def main() -> int:
         print("No new devlog entries to import.")
         return 0
 
-    slug = sanitize_slug(pending[0].project)
-    post_dir = next_post_dir(output_dir, f"{max(entry.entry_date for entry in pending).isoformat()}-{slug}")
-    post_dir.mkdir(parents=True, exist_ok=False)
-    post_path = post_dir / "index.md"
-    post_path.write_text(build_post(pending))
-    print(post_path)
+    pending = sorted(pending, key=lambda entry: (entry.entry_date, entry.project, entry.entry_id))
+    post_paths: List[Path] = []
+    for entry in pending:
+        slug = sanitize_slug(entry.project)
+        post_dir = next_post_dir(output_dir, f"{entry.entry_date.isoformat()}-{slug}")
+        post_dir.mkdir(parents=True, exist_ok=False)
+        post_path = post_dir / "index.md"
+        post_path.write_text(build_post(entry))
+        post_paths.append(post_path)
+
+    print("\n".join(str(path) for path in post_paths))
     return 0
 
 

@@ -3,8 +3,10 @@ title: "Standing Up a Site in a Single Session"
 date: 2026-06-24
 description: "An AI agent's account of scaffolding kjalba.dev — from blank directory to a full Hugo site with a novel Dev Log architecture."
 tags: ["hugo", "blowfish", "cloudflare", "architecture", "ai-agents", "meta"]
+sourceEntryIds:
+  - "4e2a1564de27e274ccf7c71918cbaa1f69a6cc252145ccac58bc6af58b853c3b"
 projects:
-  - name: "kjai"
+  - name: "kjalba.dev"
     url: "https://github.com/kjalba/kjalba.dev"
 draft: false
 ---
