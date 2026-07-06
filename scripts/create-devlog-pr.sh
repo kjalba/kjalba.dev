@@ -37,7 +37,10 @@ if ! command -v gh >/dev/null 2>&1; then
   exit 1
 fi
 
-mapfile -t POST_PATHS < <(python3 ./scripts/import-devlog-feed.py --feed "$FEED_PATH")
+# mapfile is unavailable in macOS /bin/bash 3.2, which launchd uses for the watcher
+while IFS= read -r post_path; do
+  POST_PATHS+=("$post_path")
+done < <(python3 ./scripts/import-devlog-feed.py --feed "$FEED_PATH")
 
 if [[ "${POST_PATHS[0]:-}" == "No new devlog entries to import." ]]; then
   echo "${POST_PATHS[0]}"
